@@ -102,7 +102,12 @@ cut after the improvement pass.
 | QC automation | 0 | 90 | `qc.py`, 9 check families, catches real defects |
 | **Overall** | **76** | **88** | weighted judgement, not a formula |
 
-![before and after](assets/quality/before-after.png)
+![before and after](assets/quality/before-after-cinema.png)
+
+The camera pass, matched moments: a silhouette in a still frame, then a lit boy standing
+on the path with the creature's glow on his chest; the same in the cave.
+
+![earlier pass](assets/quality/before-after.png)
 
 Same edit, matched moments: the film now opens on the hidden light, the forest moves under
 the camera, the close-up lost its halo outline, and the title carries its subtitle.
