@@ -1,0 +1,7 @@
+# render outputs — regenerate with tools/render.mjs, tools/render_score.mjs
+*.mp4
+*.wav
+narration/
+still-*.png
+qc-*.png
+node_modules
