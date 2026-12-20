@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>The Little Guardian — an animated short film</title>
+<meta name="description" content="The Little Guardian — a three-minute animated short film, drawn live in the browser: camera, character animation, VFX and an original synthesised score." />
+<style>
+  :root{
+    --ink:#05070b; --panel:rgba(10,14,20,.72); --line:rgba(255,214,160,.16);
+    --gold:#e8bd82; --gold-dim:#a98a5f; --text:#f2e8da; --muted:#9aa3ae;
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%}
+  body{
+    margin:0; background:#000; color:var(--text);
+    font-family:"Helvetica Neue",Arial,sans-serif;
+    -webkit-font-smoothing:antialiased; overflow:hidden;
+  }
+  #stage{
+    position:fixed; inset:0; display:flex; align-items:center; justify-content:center;
+    background:radial-gradient(120% 90% at 50% 40%, #0a1018 0%, #04060a 60%, #000 100%);
+  }
+  #frame{
+    position:relative; width:min(100vw, calc(100vh * 16 / 9));
+    aspect-ratio:16/9; background:#000; overflow:hidden;
+    box-shadow:0 40px 120px rgba(0,0,0,.8), 0 0 0 1px rgba(255,214,160,.08);
+  }
+  canvas#film{position:absolute; inset:0; width:100%; height:100%; display:block; background:#000}
+
+  /* ---------------------------------------------------------------- poster */
+  #poster{
+    position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center;
+    gap:clamp(10px,1.6vh,22px); text-align:center; z-index:5;
+    background:linear-gradient(180deg, rgba(3,5,9,.86) 0%, rgba(3,6,10,.94) 55%, rgba(0,0,0,.98) 100%);
+    backdrop-filter:blur(2px); transition:opacity .9s ease, visibility .9s;
+  }
+  #poster.hidden{opacity:0; visibility:hidden}
+  .kicker{font-size:clamp(9px,1.1vh,12px); letter-spacing:.42em; text-transform:uppercase; color:var(--gold-dim)}
+  h1{
+    margin:0; font-family:Georgia,"Times New Roman",serif; font-weight:400;
+    font-size:clamp(30px,6.2vh,74px); letter-spacing:.16em; color:#fdf3e2;
+    text-shadow:0 0 60px rgba(255,196,120,.35);
+  }
+  .sub{font-size:clamp(10px,1.35vh,15px); letter-spacing:.34em; text-transform:uppercase; color:var(--muted)}
+  .rule{width:clamp(60px,10vw,140px); height:1px; background:linear-gradient(90deg,transparent,var(--gold),transparent); opacity:.6}
+  #play{
+    margin-top:clamp(6px,1.4vh,18px); display:inline-flex; align-items:center; gap:14px;
+    padding:14px 30px; border-radius:999px; cursor:pointer;
+    background:linear-gradient(180deg, rgba(255,222,176,.16), rgba(255,196,120,.07));
+    border:1px solid rgba(255,214,160,.42); color:#fff6e6;
+    font-size:clamp(12px,1.5vh,15px); letter-spacing:.22em; text-transform:uppercase;
+    transition:transform .25s, background .25s, border-color .25s, box-shadow .25s;
+  }
+  #play:hover{transform:translateY(-1px); background:rgba(255,214,160,.2); box-shadow:0 10px 40px rgba(255,190,110,.18)}
+  #play svg{width:16px;height:16px}
+  .note{position:absolute; bottom:clamp(12px,2.4vh,26px); left:0; right:0; font-size:clamp(9px,1.1vh,11.5px); color:#6f7883; letter-spacing:.08em; line-height:1.7; padding:0 6vw}
+  #loading{position:absolute; inset:0; display:flex; align-items:center; justify-content:center; flex-direction:column; gap:16px; background:#000; z-index:8; transition:opacity .6s}
+  #loading.done{opacity:0; visibility:hidden}
+  .bar{width:min(280px,52vw); height:2px; background:rgba(255,255,255,.12); overflow:hidden}
+  .bar i{display:block; height:100%; width:0%; background:linear-gradient(90deg,var(--gold-dim),var(--gold)); transition:width .3s}
+  .loading-label{font-size:10px; letter-spacing:.34em; text-transform:uppercase; color:var(--gold-dim)}
+
+  /* ------------------------------------------------------------------- hud */
+  #hud{position:absolute; inset:0; z-index:4; pointer-events:none; opacity:1; transition:opacity .45s}
+  #hud.idle{opacity:0}
+  #hud > *{pointer-events:auto}
+  .top{
+    position:absolute; top:0; left:0; right:0; padding:clamp(10px,2vh,22px) clamp(12px,2.4vw,30px);
+    display:flex; justify-content:space-between; align-items:flex-start; gap:16px;
+    background:linear-gradient(180deg, rgba(0,0,0,.62), rgba(0,0,0,0));
+  }
+  .top .name{font-family:Georgia,serif; letter-spacing:.2em; font-size:clamp(11px,1.45vh,15px); color:#f5ead9}
+  .top .scene{font-size:clamp(8.5px,1.05vh,11px); letter-spacing:.3em; text-transform:uppercase; color:var(--gold-dim); margin-top:5px}
+  .top .tc{font-variant-numeric:tabular-nums; font-size:clamp(10px,1.2vh,13px); letter-spacing:.16em; color:#c9cfd6}
+  .bottom{
+    position:absolute; left:0; right:0; bottom:0; padding:clamp(10px,2vh,20px) clamp(12px,2.4vw,30px) clamp(12px,2.2vh,22px);
+    background:linear-gradient(0deg, rgba(0,0,0,.82), rgba(0,0,0,0));
+    display:flex; flex-direction:column; gap:clamp(8px,1.3vh,14px);
+  }
+  .scrub{position:relative; height:22px; display:flex; align-items:center; cursor:pointer}
+  .scrub .track{position:absolute; left:0; right:0; height:3px; background:rgba(255,255,255,.16); border-radius:2px}
+  .scrub .fill{position:absolute; left:0; height:3px; background:linear-gradient(90deg,#b98d55,var(--gold)); border-radius:2px; width:0}
+  .scrub .knob{position:absolute; width:11px; height:11px; border-radius:50%; background:#ffeacb; margin-left:-5.5px; box-shadow:0 0 14px rgba(255,200,130,.8); left:0}
+  .ticks{position:absolute; left:0; right:0; height:100%; pointer-events:none}
+  .tick{position:absolute; top:50%; width:1px; height:8px; margin-top:-4px; background:rgba(255,214,160,.45)}
+  .row{display:flex; align-items:center; gap:clamp(8px,1.4vw,18px); flex-wrap:wrap}
+  button.ctl{
+    background:rgba(255,255,255,.06); border:1px solid rgba(255,255,255,.14); color:#eee6da;
+    height:36px; min-width:36px; padding:0 12px; border-radius:8px; cursor:pointer;
+    display:inline-flex; align-items:center; justify-content:center; gap:8px;
+    font-size:11px; letter-spacing:.16em; text-transform:uppercase; transition:background .2s,border-color .2s,color .2s;
+  }
+  button.ctl:hover{background:rgba(255,214,160,.16); border-color:rgba(255,214,160,.42); color:#fff6e6}
+  button.ctl:disabled{opacity:.4; cursor:default}
+  button.ctl.primary{background:rgba(255,214,160,.16); border-color:rgba(255,214,160,.4)}
+  .grow{flex:1}
+  .time{font-variant-numeric:tabular-nums; font-size:11.5px; letter-spacing:.14em; color:#c9cfd6; min-width:92px}
+  .sep{width:1px; height:22px; background:rgba(255,255,255,.12)}
+  input[type=range]{-webkit-appearance:none; width:88px; height:3px; background:rgba(255,255,255,.2); border-radius:2px; outline:none}
+  input[type=range]::-webkit-slider-thumb{-webkit-appearance:none; width:11px; height:11px; border-radius:50%; background:#ffeacb; cursor:pointer}
+  select.ctl{height:36px; background:rgba(255,255,255,.06); border:1px solid rgba(255,255,255,.14); color:#eee6da; border-radius:8px; padding:0 8px; font-size:11px; letter-spacing:.1em}
+  .rec{position:absolute; top:clamp(50px,7vh,74px); left:50%; transform:translateX(-50%); display:none; align-items:center; gap:10px; padding:8px 16px; border-radius:999px; background:rgba(120,20,20,.55); border:1px solid rgba(255,120,120,.5); font-size:11px; letter-spacing:.18em; text-transform:uppercase}
+  .rec.on{display:inline-flex}
+  .dot{width:8px;height:8px;border-radius:50%;background:#ff5a5a;animation:pulse 1s infinite}
+  @keyframes pulse{0%,100%{opacity:1}50%{opacity:.25}}
+  .toast{position:absolute; bottom:90px; left:50%; transform:translateX(-50%); background:rgba(8,12,18,.9); border:1px solid var(--line); padding:10px 18px; border-radius:8px; font-size:12px; letter-spacing:.06em; opacity:0; transition:opacity .3s; pointer-events:none}
+  .toast.show{opacity:1}
+  @media (max-width:640px){
+    .top .name{font-size:10px}
+    input[type=range]{width:60px}
+    .hide-sm{display:none}
+  }
+</style>
+</head>
+<body>
+<div id="stage">
+  <div id="frame">
+    <canvas id="film" width="1920" height="1080"></canvas>
+
+    <div id="hud" class="idle">
+      <div class="top">
+        <div>
+          <div class="name">THE LITTLE GUARDIAN</div>
+          <div class="scene" id="sceneLabel">Scene 1 · The Discovery</div>
+        </div>
+        <div class="tc" id="tc">0:00 / 0:00</div>
+      </div>
+      <div class="rec" id="recBadge"><span class="dot"></span><span id="recLabel">Rendering film…</span></div>
+      <div class="bottom">
+        <div class="scrub" id="scrub">
+          <div class="track"></div>
+          <div class="fill" id="fill"></div>
+          <div class="ticks" id="ticks"></div>
+          <div class="knob" id="knob"></div>
+        </div>
+        <div class="row">
+          <button class="ctl primary" id="playPause" aria-label="Play or pause">▶</button>
+          <button class="ctl" id="restart" aria-label="Start over">⟲</button>
+          <span class="time" id="timeLabel">0:00 / 0:00</span>
+          <span class="grow"></span>
+          <button class="ctl hide-sm" id="sound" aria-label="Mute">♪ ON</button>
+          <input type="range" id="vol" min="0" max="100" value="80" aria-label="Volume" />
+          <span class="sep hide-sm"></span>
+          <select class="ctl hide-sm" id="quality" aria-label="Render quality">
+            <option value="1">1080p</option>
+            <option value="0.75">810p</option>
+            <option value="0.55">594p</option>
+          </select>
+          <button class="ctl" id="export" aria-label="Render a video file">⏺ Export</button>
+          <button class="ctl" id="full" aria-label="Fullscreen">⛶</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="poster">
+      <div class="kicker">An animated short</div>
+      <h1>THE LITTLE GUARDIAN</h1>
+      <div class="rule"></div>
+      <div class="sub" id="subline">Scene 1 – 6 · Three minutes</div>
+      <button id="play" aria-label="Play the film with sound">
+        <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>
+        Play with sound
+      </button>
+      <div class="note">
+        Every frame is drawn live in your browser — camera moves, character animation, particles, light and an original synthesised orchestral score.<br />
+        Best with headphones. Space = play/pause · ← → = seek · F = fullscreen
+      </div>
+    </div>
+
+    <div id="loading">
+      <div class="loading-label" id="loadLabel">Preparing the forest</div>
+      <div class="bar"><i id="loadBar"></i></div>
+    </div>
+    <div class="toast" id="toast"></div>
+  </div>
+</div>
+<script type="module" src="film/app.js"></script>
+</body>
+</html>
