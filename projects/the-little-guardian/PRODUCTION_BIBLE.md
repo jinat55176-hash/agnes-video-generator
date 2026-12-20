@@ -91,11 +91,27 @@ lines — every hop has a wind-up and a settle.
 
 ### Lighting logic
 
-The film is **backlit by design**: characters are read as silhouettes rimmed by the
-scene's key light. This keeps the figure legible against photographic plates and puts the
-creature's own glow at the centre of the image, where it belongs. Close-ups switch to a
-modelled portrait lit by a warm key (upper left) and a cool fill from the creature (lower
-right).
+The boy is **a lit character, not a silhouette**. He carries a costume — slate jacket,
+brown trousers, the pack — and is painted with four passes in painter order: base colour
+per material, a multiply shading ramp behind the light axis, a warm key ramp in front of
+it, and a one-pixel rim sliver on the light contour. A ground bounce warms the lower legs,
+the creature's glow spills onto his near side, and each shot's grade tints him so he sits
+inside the light rather than on top of it. Exposure is per-grade: in contre-jour he is
+darker than the ground he walks on, which is what stops him looking pasted on.
+
+Silhouette mode still exists (`mode: 'sil'`) for a shot that genuinely wants one, but it
+is no longer the default — the earlier cut used it everywhere and the boy read as a black
+cut-out.
+
+### On the shoulder of an operator
+
+`film/camera.js` gives every shot a body and a lens. Three profiles: `tripod` (a locked
+wide), `shoulder` (the default) and `handheld` (storms, runs). Each drifts at low
+frequency, has a weight shift, reads a gate weave at 24 Hz, breathes its focal length by a
+tenth of a percent, hunts exposure by a percent, and puts warm halation, lateral colour
+fringing and an anamorphic streak on the brightest practical in frame. None of it is a
+filter over the finished shot: the whole world is drawn through the transform, so the
+plate, the cast and the particles all move together.
 
 ### Camera grammar
 

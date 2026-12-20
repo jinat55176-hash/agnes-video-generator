@@ -124,6 +124,8 @@ function rig(pose, phase, clock = 0) {
   let armN = 0.05, armF = -0.05, foreN = 0.15, foreF = 0.12;
   let hipY = -P.hip;
   let hipX = 0;
+  let footNear = 0;
+  let footFar = 0;
 
   if (pose === 'walk' || pose === 'run') {
     const run = pose === 'run';
@@ -140,6 +142,11 @@ function rig(pose, phase, clock = 0) {
     foreN = run ? 0.95 + 0.25 * Math.sin(p) : 0.3 + 0.14 * Math.sin(p);
     foreF = run ? 0.95 + 0.25 * Math.sin(p + Math.PI) : 0.3 + 0.14 * Math.sin(p + Math.PI);
     hipY = -P.hip + bob;
+    // Heel strike, roll through, toe-off. Without this the feet are two sliding ovals
+    // and the whole walk reads as a puppet gliding along the ground.
+    footNear = 0.42 * Math.sin(p + 0.55);
+    footFar = 0.42 * Math.sin(p + 0.55 + Math.PI);
+    hipX = 0.012 * Math.sin(p * 0.5 + 0.4);
   } else if (pose === 'idle' || pose === 'stand') {
     thighN = 0.09; thighF = -0.1;
     armN = 0.17 + breathe; armF = -0.12 - breathe;
@@ -156,6 +163,24 @@ function rig(pose, phase, clock = 0) {
     foreN = pose === 'hold' ? 0.55 : 0.2;
     armF = pose === 'reach' ? 0.62 : 0.2;
     foreF = pose === 'reach' ? 0.34 : 0.5;
+  } else if (pose === 'sit') {
+    // Sitting on the ground with his knees up: hips low, thighs forward, feet flat.
+    lean = 0.16;
+    hipY = -0.2;
+    hipX = -0.02;
+    thighN = 1.5; shinN = -1.52;
+    thighF = 1.34; shinF = -1.4;
+    armN = 0.62; foreN = 0.66;
+    armF = 0.5; foreF = 0.6;
+  } else if (pose === 'rise') {
+    // Half-way up: weight over the feet, hands pushing off the knees.
+    lean = 0.34;
+    hipY = -0.34;
+    hipX = 0.01;
+    thighN = 1.05; shinN = -1.2;
+    thighF = 0.9; shinF = -1.05;
+    armN = 0.42; foreN = 0.5;
+    armF = 0.3; foreF = 0.44;
   } else if (pose === 'crouch') {
     lean = 0.3;
     hipY = -0.34;
@@ -182,7 +207,7 @@ function rig(pose, phase, clock = 0) {
   const armNear = fkArm(shoulder, armN, foreN);
   const armFar = fkArm(shoulder, armF, foreF);
 
-  return { hip, shoulder, neck, head, near, far, armNear, armFar, lean, phase };
+  return { hip, shoulder, neck, head, near, far, armNear, armFar, lean, phase, footNear, footFar };
 }
 
 const BOY_STYLE = {
@@ -213,12 +238,280 @@ function hairPath(ctx, cx, cy, r, tuft = 1) {
   ctx.closePath();
 }
 
+/** Hair for the lit renderer: the fringe stops above the brow, so the eye is not buried. */
+function hairPathSide(ctx, cx, cy, r) {
+  ctx.beginPath();
+  ctx.moveTo(cx - r * 1.06, cy + r * 0.34);
+  ctx.bezierCurveTo(cx - r * 1.24, cy - r * 0.72, cx - r * 0.46, cy - r * 1.34, cx + r * 0.2, cy - r * 1.26);
+  ctx.lineTo(cx + r * 0.36, cy - r * 1.44);
+  ctx.lineTo(cx + r * 0.52, cy - r * 1.18);
+  ctx.bezierCurveTo(cx + r * 0.9, cy - r * 1.12, cx + r * 1.16, cy - r * 0.8, cx + r * 1.18, cy - r * 0.46);
+  // fringe: swept across the brow and cut off above the eye
+  ctx.lineTo(cx + r * 1.3, cy - r * 0.42);
+  ctx.lineTo(cx + r * 1.04, cy - r * 0.3);
+  ctx.quadraticCurveTo(cx + r * 0.7, cy - r * 0.46, cx + r * 0.42, cy - r * 0.3);
+  ctx.quadraticCurveTo(cx + r * 0.1, cy - r * 0.18, cx - r * 0.2, cy - r * 0.32);
+  ctx.quadraticCurveTo(cx - r * 0.6, cy - r * 0.44, cx - r * 0.72, cy + r * 0.14);
+  ctx.quadraticCurveTo(cx - r * 0.9, cy + r * 0.4, cx - r * 1.06, cy + r * 0.34);
+  ctx.closePath();
+}
+
 /**
  * Full-body boy.
  * o: { x, y, scale, facing, pose, phase, clock, mode:'sil'|'lit', rimColor, backlight,
  *      spill:{x,y,r,color,a}, alpha, hairSeed }
  * x,y = feet position in pixels; scale = body height in pixels.
  */
+/* ------------------------------------------------------- boy: costume */
+
+// The boy is no longer painted as a black cut-out. He has a costume, and the costume
+// is lit: a warm key from the upper front, a cool sky fill from behind, and a shadow
+// side that keeps its hue instead of going to black. Cel-shaded in three passes —
+// base colour, shadow half-plane (multiply), key half-plane (lighter) — which is how a
+// stylised character is lit in 2-D animation, and it survives being 120 px tall.
+const PAL = {
+  top: ['#243449', '#131d29'], // jacket: slate blue, shadow keeps the blue
+  bottom: ['#3a2b1c', '#1a1209'], // trousers
+  shoe: ['#241a14', '#0e0a08'],
+  skin: ['#c88f66', '#8a5334'],
+  hair: ['#241710', '#100a07'],
+  pack: ['#54402c', '#2a1f14'],
+  scarf: ['#9c4a28', '#54250f'],
+};
+
+/** Geometry as a list of paint-able parts, so one path set can be filled, shaded,
+ *  stroked as a rim, or flattened into a silhouette. Each part: { mat, stroke?, w?, build } */
+function boyGeometry(r) {
+  const hx = r.head.x;
+  const hy = r.head.y;
+  const hr = P.headR;
+  const out = [];
+  const limb = (a, b, w, mat) =>
+    out.push({ mat, stroke: true, w, cap: 'round', build: (c) => { c.beginPath(); c.moveTo(a.x, a.y); c.lineTo(b.x, b.y); } });
+  const solid = (mat, build) => out.push({ mat, build });
+
+  // far side first: it is behind everything else
+  limb(r.shoulder, r.armFar.elbow, 0.05, 'top');
+  limb(r.armFar.elbow, r.armFar.wrist, 0.042, 'top');
+  limb(r.hip, r.far.knee, 0.078, 'bottom');
+  limb(r.far.knee, r.far.ankle, 0.06, 'bottom');
+  for (const part of out) part.far = true;
+  solid('pack', (c) => {
+    c.beginPath();
+    c.moveTo(r.shoulder.x - 0.075, r.shoulder.y - 0.01);
+    c.bezierCurveTo(r.shoulder.x - 0.16, r.shoulder.y + 0.02, r.shoulder.x - 0.17, r.hip.y - 0.06, r.shoulder.x - 0.09, r.hip.y - 0.03);
+    c.lineTo(r.shoulder.x - 0.02, r.hip.y - 0.04);
+    c.lineTo(r.shoulder.x + 0.005, r.shoulder.y - 0.02);
+    c.closePath();
+  });
+  // torso
+  solid('top', (c) => {
+    c.beginPath();
+    c.moveTo(r.shoulder.x + 0.052, r.shoulder.y - 0.018);
+    c.bezierCurveTo(r.shoulder.x + 0.088, r.shoulder.y + 0.07, r.hip.x + 0.07, r.hip.y - 0.1, r.hip.x + 0.074, r.hip.y + 0.03);
+    c.bezierCurveTo(r.hip.x + 0.06, r.hip.y + 0.075, r.hip.x - 0.06, r.hip.y + 0.078, r.hip.x - 0.07, r.hip.y + 0.028);
+    c.bezierCurveTo(r.hip.x - 0.075, r.hip.y - 0.1, r.shoulder.x - 0.062, r.shoulder.y + 0.03, r.shoulder.x - 0.046, r.shoulder.y - 0.026);
+    c.closePath();
+  });
+  // scarf at the throat: a spot of warm colour that separates head from jacket
+  solid('scarf', (c) => {
+    c.beginPath();
+    c.ellipse(r.neck.x + 0.002, r.neck.y + 0.028, 0.05, 0.022, 0, 0, TAU);
+  });
+  // neck
+  solid('skin', (c) => {
+    c.beginPath();
+    c.moveTo(r.neck.x - 0.03, r.neck.y + 0.02);
+    c.lineTo(r.neck.x + 0.032, r.neck.y + 0.02);
+    c.lineTo(hx + 0.03, hy + hr * 0.62);
+    c.lineTo(hx - 0.034, hy + hr * 0.62);
+    c.closePath();
+  });
+  // head
+  solid('skin', (c) => {
+    c.beginPath();
+    c.moveTo(hx - hr * 0.95, hy - hr * 0.1);
+    c.bezierCurveTo(hx - hr * 0.98, hy - hr * 0.95, hx + hr * 0.35, hy - hr * 1.18, hx + hr * 0.72, hy - hr * 0.62);
+    c.bezierCurveTo(hx + hr * 0.96, hy - hr * 0.24, hx + hr * 0.92, hy + hr * 0.28, hx + hr * 0.62, hy + hr * 0.62);
+    c.bezierCurveTo(hx + hr * 0.34, hy + hr * 0.95, hx - hr * 0.3, hy + hr * 0.92, hx - hr * 0.62, hy + hr * 0.56);
+    c.bezierCurveTo(hx - hr * 0.9, hy + hr * 0.28, hx - hr * 0.98, hy + hr * 0.18, hx - hr * 0.95, hy - hr * 0.1);
+    c.closePath();
+  });
+  // nose
+  solid('skin', (c) => {
+    c.beginPath();
+    c.moveTo(hx + hr * 0.86, hy - hr * 0.12);
+    c.quadraticCurveTo(hx + hr * 1.13, hy + hr * 0.12, hx + hr * 0.86, hy + hr * 0.3);
+    c.closePath();
+  });
+  // ear (silhouette only: in lit mode the hair covers it)
+  solid('skin', (c) => {
+    c.beginPath();
+    c.ellipse(hx - hr * 0.78, hy + hr * 0.08, hr * 0.16, hr * 0.2, -0.12, 0, TAU);
+  });
+  out[out.length - 1].ear = true;
+  // hair
+  solid('hair', (c) => hairPath(c, hx, hy, hr, 1));
+  // near leg
+  limb(r.hip, r.near.knee, 0.085, 'bottom');
+  limb(r.near.knee, r.near.ankle, 0.065, 'bottom');
+  // shoes follow the foot angle, so a walk has a heel strike and a toe-off
+  const foot = (a, w, h, ang) => {
+    out.push({
+      mat: 'shoe',
+      build: (c) => {
+        c.beginPath();
+        c.ellipse(a.x + 0.028, a.y + 0.008, w, h, ang, 0, TAU);
+      },
+    });
+  };
+  foot(r.near.ankle, 0.055, 0.027, r.footNear || 0);
+  foot(r.far.ankle, 0.05, 0.025, r.footFar || 0);
+  out[out.length - 1].far = true;
+  // near arm over the torso
+  limb(r.shoulder, r.armNear.elbow, 0.055, 'top');
+  limb(r.armNear.elbow, r.armNear.wrist, 0.045, 'skin');
+  // hand
+  solid('skin', (c) => {
+    const w = r.armNear.wrist;
+    c.beginPath();
+    c.ellipse(w.x + 0.008, w.y + 0.01, 0.026, 0.023, 0.2, 0, TAU);
+  });
+  return out;
+}
+
+function paintPart(ctx, part, colour) {
+  if (part.stroke) {
+    ctx.strokeStyle = colour;
+    ctx.lineWidth = part.w;
+    ctx.lineCap = part.cap || 'butt';
+    part.build(ctx);
+    ctx.stroke();
+  } else {
+    ctx.fillStyle = colour;
+    part.build(ctx);
+    ctx.fill();
+  }
+}
+
+/** Everything inside a rotated half-plane. Used for the lit side and the shadow side. */
+function clipHalf(ctx, cx, cy, angle, flip) {
+  ctx.translate(cx, cy);
+  ctx.rotate(angle);
+  ctx.beginPath();
+  ctx.rect(-4, flip ? 0 : -4.5, 8, 4.5);
+  ctx.clip();
+  // undo the transform, keep the clip: the clip is committed in device space
+  ctx.rotate(-angle);
+  ctx.translate(-cx, -cy);
+}
+
+/**
+ * Side profile face for medium shots: at 300+ px tall the head is a hundred pixels
+ * across and a blank oval reads as a mannequin. Eyes, brow, mouth and cheek are drawn
+ * in local head units and follow the facing direction of the rig.
+ */
+function drawSideFace(ctx, r, o, hr) {
+  const hx = r.head.x;
+  const hy = r.head.y;
+  const detail = o.detail !== false;
+  const look = o.look || { x: 0.5, y: 0 };
+  const blink = clamp(o.blink || 0);
+  const ex = hx + hr * (0.46 + ((look.x || 0.5) - 0.5) * 0.16);
+  const ey = hy - hr * 0.02 + (look.y || 0) * hr * 0.1;
+  const eo = Math.max(0.1, 1 - blink * 0.92);
+
+  if (!detail) {
+    ctx.fillStyle = 'rgba(30,18,12,0.8)';
+    ctx.beginPath();
+    ctx.ellipse(ex, ey, hr * 0.11, hr * 0.08 * eo, 0, 0, TAU);
+    ctx.fill();
+    return;
+  }
+
+  // brow
+  ctx.strokeStyle = 'rgba(48,28,18,0.92)';
+  ctx.lineWidth = hr * 0.085;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(ex - hr * 0.21, ey - hr * 0.31);
+  ctx.quadraticCurveTo(ex + hr * 0.04, ey - hr * 0.4, ex + hr * 0.27, ey - hr * 0.32);
+  ctx.stroke();
+
+  // eye
+  if (eo > 0.22) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.ellipse(ex, ey, hr * 0.2, hr * 0.125 * eo, 0, 0, TAU);
+    ctx.fillStyle = 'rgba(250,241,232,0.96)';
+    ctx.fill();
+    ctx.clip();
+    ctx.fillStyle = '#4a3220';
+    ctx.beginPath();
+    ctx.arc(ex + hr * 0.055, ey, hr * 0.088, 0, TAU);
+    ctx.fill();
+    ctx.fillStyle = 'rgba(18,10,6,0.85)';
+    ctx.beginPath();
+    ctx.arc(ex + hr * 0.055, ey, hr * 0.042, 0, TAU);
+    ctx.fill();
+    ctx.fillStyle = 'rgba(255,255,255,0.95)';
+    ctx.beginPath();
+    ctx.arc(ex + hr * 0.095, ey - hr * 0.042, hr * 0.03, 0, TAU);
+    ctx.fill();
+    ctx.restore();
+    // lid and lashes
+    ctx.strokeStyle = 'rgba(36,20,12,0.92)';
+    ctx.lineWidth = hr * 0.055;
+    ctx.beginPath();
+    ctx.ellipse(ex, ey, hr * 0.2, hr * 0.13 * eo, 0, Math.PI * 1.02, Math.PI * 1.98);
+    ctx.stroke();
+    ctx.lineWidth = hr * 0.035;
+    ctx.beginPath();
+    ctx.moveTo(ex + hr * 0.17, ey - hr * 0.07);
+    ctx.lineTo(ex + hr * 0.25, ey - hr * 0.13);
+    ctx.stroke();
+  } else {
+    ctx.strokeStyle = 'rgba(36,20,12,0.9)';
+    ctx.lineWidth = hr * 0.05;
+    ctx.beginPath();
+    ctx.moveTo(ex - hr * 0.17, ey);
+    ctx.quadraticCurveTo(ex, ey + hr * 0.035, ex + hr * 0.17, ey);
+    ctx.stroke();
+  }
+
+  // cheek
+  const cb = ctx.createRadialGradient(hx + hr * 0.46, hy + hr * 0.38, 0, hx + hr * 0.46, hy + hr * 0.38, hr * 0.46);
+  cb.addColorStop(0, 'rgba(214,106,76,0.26)');
+  cb.addColorStop(1, 'rgba(214,106,76,0)');
+  ctx.fillStyle = cb;
+  ctx.beginPath();
+  ctx.arc(hx + hr * 0.46, hy + hr * 0.38, hr * 0.46, 0, TAU);
+  ctx.fill();
+
+  // nose: shadow on the underside, highlight on the ridge
+  ctx.fillStyle = 'rgba(146,76,50,0.4)';
+  ctx.beginPath();
+  ctx.moveTo(hx + hr * 0.84, hy + hr * 0.02);
+  ctx.quadraticCurveTo(hx + hr * 1.02, hy + hr * 0.18, hx + hr * 0.86, hy + hr * 0.29);
+  ctx.quadraticCurveTo(hx + hr * 0.9, hy + hr * 0.15, hx + hr * 0.84, hy + hr * 0.02);
+  ctx.fill();
+  ctx.fillStyle = 'rgba(255,232,206,0.5)';
+  ctx.beginPath();
+  ctx.ellipse(hx + hr * 0.93, hy + hr * 0.08, hr * 0.05, hr * 0.11, 0.2, 0, TAU);
+  ctx.fill();
+
+  // mouth
+  ctx.strokeStyle = 'rgba(128,54,40,0.85)';
+  ctx.lineWidth = hr * 0.055;
+  const mx = hx + hr * 0.68;
+  const my = hy + hr * 0.52;
+  ctx.beginPath();
+  ctx.moveTo(mx - hr * 0.13, my - hr * 0.005);
+  ctx.quadraticCurveTo(mx, my + hr * 0.08, mx + hr * 0.13, my - hr * 0.01);
+  ctx.stroke();
+
+}
+
 export function drawBoy(ctx, o) {
   const H = o.scale;
   const facing = o.facing === -1 ? -1 : 1;
@@ -240,106 +533,50 @@ export function drawBoy(ctx, o) {
   ctx.scale(facing * H, H);
   if (o.alpha != null) ctx.globalAlpha *= o.alpha;
 
-  // contact shadow
+  // He has to stand on the ground, not hover over it: a contact patch under the feet
+  // and a long cast shadow thrown away from the key light.
   if (o.shadow !== false) {
-    const sg = ctx.createRadialGradient(0, 0, 0, 0, 0, 0.3);
-    sg.addColorStop(0, 'rgba(0,0,0,0.55)');
+    ctx.save();
+    ctx.globalAlpha = 0.62;
+    const sg = ctx.createRadialGradient(0, 0, 0, 0, 0, 0.26);
+    sg.addColorStop(0, 'rgba(0,0,0,0.75)');
+    sg.addColorStop(0.55, 'rgba(0,0,0,0.3)');
     sg.addColorStop(1, 'rgba(0,0,0,0)');
     ctx.fillStyle = sg;
     ctx.save();
-    ctx.scale(1, 0.22);
+    ctx.scale(1, 0.26);
     ctx.beginPath();
-    ctx.arc(0, 0, 0.3, 0, TAU);
+    ctx.arc(0, 0, 0.26, 0, TAU);
+    ctx.fill();
+    ctx.restore();
+
+    // cast shadow: low sun throws it forward and to the side
+    const dir = o.shadowDir == null ? 1 : o.shadowDir;
+    const len = 0.52 * (o.shadowLen == null ? 1 : o.shadowLen);
+    const cg = ctx.createLinearGradient(0, 0, dir * len, 0.02);
+    cg.addColorStop(0, 'rgba(0,0,0,0.4)');
+    cg.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.globalAlpha = 0.5;
+    ctx.fillStyle = cg;
+    ctx.beginPath();
+    ctx.moveTo(0, -0.012);
+    ctx.quadraticCurveTo(dir * len * 0.5, 0.03, dir * len, 0.045);
+    ctx.quadraticCurveTo(dir * len * 0.55, 0.055, 0, 0.014);
+    ctx.closePath();
     ctx.fill();
     ctx.restore();
   }
 
-  const hx = r.head.x;
-  const hy = r.head.y;
-  const hr = P.headR;
-
-  // hair silhouette (behind head)
-  const drawBody = (c, m) => {
-    // far arm
-    c.globalAlpha = 1;
-    strokeLimb(c, r.shoulder, r.armFar.elbow, 0.05, m, style);
-    strokeLimb(c, r.armFar.elbow, r.armFar.wrist, 0.042, m, style);
-    // far leg
-    strokeLimb(c, r.hip, r.far.knee, 0.078, m, style);
-    strokeLimb(c, r.far.knee, r.far.ankle, 0.06, m, style);
-    // backpack (behind torso)
-    fillPath(c, (cc) => {
-      cc.moveTo(r.shoulder.x - 0.075, r.shoulder.y - 0.01);
-      cc.bezierCurveTo(r.shoulder.x - 0.16, r.shoulder.y + 0.02, r.shoulder.x - 0.17, r.hip.y - 0.06, r.shoulder.x - 0.09, r.hip.y - 0.03);
-      cc.lineTo(r.shoulder.x - 0.02, r.hip.y - 0.04);
-      cc.lineTo(r.shoulder.x + 0.005, r.shoulder.y - 0.02);
-      cc.closePath();
-    }, m, style);
-    // torso / jacket
-    fillPath(c, (cc) => {
-      cc.moveTo(r.shoulder.x + 0.052, r.shoulder.y - 0.018);
-      cc.bezierCurveTo(r.shoulder.x + 0.088, r.shoulder.y + 0.07, r.hip.x + 0.07, r.hip.y - 0.1, r.hip.x + 0.074, r.hip.y + 0.03);
-      cc.bezierCurveTo(r.hip.x + 0.06, r.hip.y + 0.075, r.hip.x - 0.06, r.hip.y + 0.078, r.hip.x - 0.07, r.hip.y + 0.028);
-      cc.bezierCurveTo(r.hip.x - 0.075, r.hip.y - 0.1, r.shoulder.x - 0.062, r.shoulder.y + 0.03, r.shoulder.x - 0.046, r.shoulder.y - 0.026);
-      cc.closePath();
-    }, m, style);
-    // neck
-    fillPath(c, (cc) => {
-      cc.moveTo(r.neck.x - 0.03, r.neck.y + 0.02);
-      cc.lineTo(r.neck.x + 0.032, r.neck.y + 0.02);
-      cc.lineTo(hx + 0.03, hy + hr * 0.62);
-      cc.lineTo(hx - 0.034, hy + hr * 0.62);
-      cc.closePath();
-    }, m, style);
-    // head
-    fillPath(c, (cc) => {
-      cc.moveTo(hx - hr * 0.95, hy - hr * 0.1);
-      cc.bezierCurveTo(hx - hr * 0.98, hy - hr * 0.95, hx + hr * 0.35, hy - hr * 1.18, hx + hr * 0.72, hy - hr * 0.62);
-      cc.bezierCurveTo(hx + hr * 0.96, hy - hr * 0.24, hx + hr * 0.92, hy + hr * 0.28, hx + hr * 0.62, hy + hr * 0.62);
-      cc.bezierCurveTo(hx + hr * 0.34, hy + hr * 0.95, hx - hr * 0.3, hy + hr * 0.92, hx - hr * 0.62, hy + hr * 0.56);
-      cc.bezierCurveTo(hx - hr * 0.9, hy + hr * 0.28, hx - hr * 0.98, hy + hr * 0.18, hx - hr * 0.95, hy - hr * 0.1);
-      cc.closePath();
-    }, m, style);
-    // nose bump
-    fillPath(c, (cc) => {
-      cc.moveTo(hx + hr * 0.86, hy - hr * 0.12);
-      cc.quadraticCurveTo(hx + hr * 1.13, hy + hr * 0.12, hx + hr * 0.86, hy + hr * 0.3);
-      cc.closePath();
-    }, m, style);
-    // hair
-    fillPath(c, (cc) => hairPath(cc, hx, hy, hr, 1), m, style);
-    // front leg
-    strokeLimb(c, r.hip, r.near.knee, 0.085, m, style);
-    strokeLimb(c, r.near.knee, r.near.ankle, 0.065, m, style);
-    // shoes
-    fillPath(c, (cc) => {
-      const a = r.near.ankle;
-      cc.ellipse(a.x + 0.028, a.y + 0.008, 0.05, 0.026, 0.05, 0, TAU);
-    }, m, style);
-    fillPath(c, (cc) => {
-      const a = r.far.ankle;
-      cc.ellipse(a.x + 0.026, a.y + 0.008, 0.046, 0.024, 0.05, 0, TAU);
-    }, m, style);
-    // near arm
-    strokeLimb(c, r.shoulder, r.armNear.elbow, 0.055, m, style);
-    strokeLimb(c, r.armNear.elbow, r.armNear.wrist, 0.045, m, style);
-    // hand
-    fillPath(c, (cc) => {
-      const w = r.armNear.wrist;
-      cc.ellipse(w.x + 0.008, w.y + 0.01, 0.026, 0.023, 0.2, 0, TAU);
-    }, m, style);
-  };
+  const geo = boyGeometry(r);
 
   if (mode === 'sil') {
+    const hx = r.head.x;
+    const hy = r.head.y;
     if (o.backlight === true) {
-      // atmospheric backlight behind the figure (local units: the context is
-      // already scaled by the body height, so radii here are in body-lengths)
       const bx = (hx + r.hip.x) / 2;
       const by = (hy + r.hip.y) / 2;
       glow(ctx, bx, by, 0.62, o.rimColor || '#ffb469', 0.16, 0.25);
     }
-    // the silhouette is not flat black: it picks up the ambient of the scene,
-    // lighter at the top where the sky light reaches
     const bodyGrad = ctx.createLinearGradient(0, -1, 0, 0.02);
     bodyGrad.addColorStop(0, '#1b2430');
     bodyGrad.addColorStop(0.42, '#0e141c');
@@ -347,12 +584,139 @@ export function drawBoy(ctx, o) {
     ctx.save();
     ctx.shadowColor = 'rgba(0,0,0,0.45)';
     ctx.shadowBlur = px(12);
-    paintBoth(ctx, { ...style, body: bodyGrad }, drawBody);
+    // soft defocused edge under the crisp silhouette
+    ctx.save();
+    ctx.strokeStyle = bodyGrad;
+    ctx.fillStyle = bodyGrad;
+    ctx.globalAlpha = 0.45;
+    for (const part of geo) paintPart(ctx, { ...part, w: part.stroke ? part.w + style.feather : part.w }, bodyGrad);
+    ctx.restore();
+    for (const part of geo) paintPart(ctx, part, bodyGrad);
     ctx.restore();
   } else {
-    // lit mode: dark silhouette, but the camera is close enough that we paint a
-    // modelled pass on top (used for medium shots; close-ups use drawBoyFace).
-    paintBoth(ctx, style, drawBody);
+    const hr = P.headR;
+    const key = o.rimColor || '#ffc98a';
+    const off = 2.4 / Math.max(1, H); // rim width in screen pixels, back in local units
+
+    // Light geometry in local units: a warm key from the upper front, a cool sky behind.
+    const L = { x: 0.62, y: -0.78 };
+    const span = 1.15;
+    const gx0 = r.hip.x - L.x * span;
+    const gy0 = r.head.y - L.y * span;
+    const gx1 = r.hip.x + L.x * span;
+    const gy1 = r.head.y + L.y * span;
+
+    const shade = ctx.createLinearGradient(gx0, gy0, gx1, gy1);
+    shade.addColorStop(0, 'rgba(74,88,116,0.95)');
+    shade.addColorStop(0.4, 'rgba(146,158,180,0.9)');
+    shade.addColorStop(0.78, 'rgba(226,230,240,1)');
+    shade.addColorStop(1, 'rgba(255,255,255,1)');
+
+    const litG = ctx.createLinearGradient(gx0, gy0, gx1, gy1);
+    litG.addColorStop(0, 'rgba(255,214,160,0)');
+    litG.addColorStop(0.5, 'rgba(255,208,152,0.10)');
+    litG.addColorStop(1, 'rgba(255,198,140,0.22)');
+
+    const bounceG = ctx.createLinearGradient(0, -0.26, 0, 0.03);
+    bounceG.addColorStop(0, 'rgba(255,190,120,0)');
+    bounceG.addColorStop(1, 'rgba(255,166,92,0.06)');
+
+    const expo = o.exposure == null ? 1 : o.exposure;
+
+    const spillG = o.spill
+      ? (() => {
+          const g = ctx.createLinearGradient(0.1, 0.06, -0.14, -0.36);
+          g.addColorStop(0, o.spill.color || '#ffd08a');
+          g.addColorStop(1, 'rgba(255,190,120,0)');
+          return g;
+        })()
+      : null;
+
+    // Each part is shaded as it is painted, in painter order. Shading every part in a
+    // separate global pass drags light through the parts in front of it — a limb that
+    // is hidden behind the torso must not glow through it.
+    for (const part of geo) {
+      if (part.ear) continue;
+      // rim: the part, nudged up-and-forward in the light colour, behind itself. Limbs
+      // are skipped — a round-capped stroke plus an offset rim draws a bright circle at
+      // the joint, which reads as a doll's knee.
+      if (!part.stroke) {
+        ctx.save();
+        ctx.globalAlpha = 0.85;
+        ctx.translate(off * 0.5, -off);
+        paintPart(ctx, part, key);
+        ctx.restore();
+      }
+
+      if (part.mat === 'hair') {
+        ctx.fillStyle = PAL.hair[0];
+        hairPathSide(ctx, r.head.x, r.head.y, P.headR);
+        ctx.fill();
+      } else {
+        paintPart(ctx, part, PAL[part.mat][0]);
+      }
+
+      ctx.save();
+      ctx.globalCompositeOperation = 'multiply';
+      paintPart(ctx, part, shade);
+      if (part.far) {
+        ctx.globalAlpha = 0.5;
+        paintPart(ctx, part, '#93a0b8');
+        ctx.globalAlpha = 1;
+      }
+      ctx.restore();
+
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      paintPart(ctx, part, litG);
+      if (o.bounce !== false) paintPart(ctx, part, bounceG);
+      if (spillG) {
+        ctx.globalAlpha = o.spill.a == null ? 0.3 : o.spill.a;
+        paintPart(ctx, part, spillG);
+        ctx.globalAlpha = 1;
+      }
+      ctx.restore();
+    }
+
+    // exposure: contre-jour means the subject is darker than the background, and a
+    // figure that ignores that always looks pasted on
+    if (expo !== 1) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'multiply';
+      const e = Math.round(clamp(expo, 0, 1) * 255);
+      for (const part of geo) {
+        if (part.ear) continue;
+        paintPart(ctx, part, `rgb(${e},${e},${e})`);
+      }
+      ctx.restore();
+    }
+
+    // scene tone: the whole figure picks up the colour of the light around it, which is
+    // what keeps a lit model from looking pasted onto the plate
+    if (o.tone) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'multiply';
+      ctx.globalAlpha = o.tone.a == null ? 0.35 : o.tone.a;
+      for (const part of geo) {
+        if (part.ear) continue;
+        paintPart(ctx, part, o.tone.color || '#ffe2b8');
+      }
+      ctx.restore();
+    }
+
+    // the fold at the waist, over everything, so the jacket meets the trousers
+    ctx.save();
+    ctx.globalCompositeOperation = 'multiply';
+    const ao = ctx.createRadialGradient(r.hip.x, r.hip.y - 0.05, 0, r.hip.x, r.hip.y - 0.05, 0.19);
+    ao.addColorStop(0, 'rgba(158,168,190,0.8)');
+    ao.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = ao;
+    ctx.beginPath();
+    ctx.ellipse(r.hip.x, r.hip.y - 0.05, 0.19, 0.12, 0, 0, TAU);
+    ctx.fill();
+    ctx.restore();
+
+    if (H > 150) drawSideFace(ctx, r, { ...o, detail: H > 230 }, hr);
   }
 
   ctx.restore();
@@ -402,17 +766,69 @@ export function drawBoyFace(ctx, o) {
     ctx.closePath();
   };
 
+  const neckG = ctx.createLinearGradient(-0.3, 0.5, 0.35, 1.15);
+  neckG.addColorStop(0, '#b9835f');
+  neckG.addColorStop(0.5, '#8d5c42');
+  neckG.addColorStop(1, '#4d3226');
+  ctx.fillStyle = neckG;
+  ctx.beginPath();
+  ctx.moveTo(-0.33, 0.46);
+  ctx.quadraticCurveTo(-0.4, 1.1, -0.52, 1.46);
+  ctx.lineTo(0.54, 1.5);
+  ctx.quadraticCurveTo(0.4, 1.08, 0.33, 0.46);
+  ctx.closePath();
+  ctx.fill();
+  // shadow under the jaw on the neck (an ellipse inside the neck, not a rectangle)
+  let g = ctx.createRadialGradient(0.02, 0.72, 0.04, 0.02, 0.86, 0.62);
+  g.addColorStop(0, 'rgba(28,16,12,0.7)');
+  g.addColorStop(0.6, 'rgba(28,16,12,0.3)');
+  g.addColorStop(1, 'rgba(28,16,12,0)');
+  ctx.save();
+  ctx.beginPath();
+  ctx.moveTo(-0.32, 0.48);
+  ctx.quadraticCurveTo(-0.36, 1.0, -0.44, 1.3);
+  ctx.lineTo(0.46, 1.32);
+  ctx.quadraticCurveTo(0.34, 0.98, 0.32, 0.48);
+  ctx.closePath();
+  ctx.clip();
+  ctx.fillStyle = g;
+  ctx.fillRect(-0.5, 0.45, 1.0, 0.95);
+  ctx.restore();
+
+
   /* ---------------- neck + shoulders (kept dark: the light is on the face) */
-  const shoulder = ctx.createLinearGradient(0, 0.9, 0, 2.1);
-  shoulder.addColorStop(0, '#1a2333');
-  shoulder.addColorStop(0.55, '#131a27');
-  shoulder.addColorStop(1, '#0a0f18');
+  // The body runs off the bottom of the frame: a close-up is a person, not a bust on a
+  // plinth, and a visible bottom edge reads as exactly that.
+  const shoulder = ctx.createLinearGradient(0, 1.2, 0, 4.6);
+  shoulder.addColorStop(0, '#3b3f4b');
+  shoulder.addColorStop(0.45, '#23262f');
+  shoulder.addColorStop(1, '#0d0f14');
   ctx.fillStyle = shoulder;
   ctx.beginPath();
-  ctx.moveTo(-1.72, 2.3);
-  ctx.bezierCurveTo(-1.5, 1.22, -0.95, 0.98, -0.56, 0.9);
-  ctx.lineTo(0.44, 0.98);
-  ctx.bezierCurveTo(0.92, 1.1, 1.42, 1.32, 1.62, 2.34);
+  ctx.moveTo(-6.6, 7.2);
+  ctx.lineTo(-4.2, 2.45);
+  ctx.quadraticCurveTo(-3.3, 1.72, -1.3, 1.36);
+  ctx.quadraticCurveTo(-0.9, 1.3, -0.62, 1.34);
+  ctx.lineTo(0.52, 1.38);
+  ctx.quadraticCurveTo(1.0, 1.34, 1.4, 1.42);
+  ctx.quadraticCurveTo(3.2, 1.8, 4.0, 2.5);
+  ctx.lineTo(6.4, 7.2);
+  ctx.closePath();
+  ctx.fill();
+  // the top plane of the shoulders catches the key, the sides fall away
+  const shLight = ctx.createLinearGradient(0, 0.9, 0, 2.6);
+  shLight.addColorStop(0, 'rgba(255,198,146,0.34)');
+  shLight.addColorStop(1, 'rgba(255,206,156,0)');
+  ctx.fillStyle = shLight;
+  ctx.beginPath();
+  ctx.moveTo(-6.6, 4.2);
+  ctx.lineTo(-4.2, 2.45);
+  ctx.quadraticCurveTo(-3.3, 1.72, -1.3, 1.36);
+  ctx.quadraticCurveTo(-0.9, 1.3, -0.62, 1.34);
+  ctx.lineTo(0.52, 1.38);
+  ctx.quadraticCurveTo(1.0, 1.34, 1.4, 1.42);
+  ctx.quadraticCurveTo(3.2, 1.8, 4.0, 2.5);
+  ctx.lineTo(6.4, 4.2);
   ctx.closePath();
   ctx.fill();
   // raised hood/collar behind the neck
@@ -437,25 +853,6 @@ export function drawBoyFace(ctx, o) {
   ctx.quadraticCurveTo(-0.05, 1.3, 0.55, 0.98);
   ctx.stroke();
 
-  const neckG = ctx.createLinearGradient(-0.3, 0.5, 0.35, 1.15);
-  neckG.addColorStop(0, '#b9835f');
-  neckG.addColorStop(0.5, '#8d5c42');
-  neckG.addColorStop(1, '#4d3226');
-  ctx.fillStyle = neckG;
-  ctx.beginPath();
-  ctx.moveTo(-0.32, 0.48);
-  ctx.quadraticCurveTo(-0.36, 1.0, -0.44, 1.3);
-  ctx.lineTo(0.46, 1.32);
-  ctx.quadraticCurveTo(0.34, 0.98, 0.32, 0.48);
-  ctx.closePath();
-  ctx.fill();
-  // shadow under the jaw on the neck
-  let g = ctx.createLinearGradient(0, 0.6, 0, 1.15);
-  g.addColorStop(0, 'rgba(28,16,12,0.75)');
-  g.addColorStop(1, 'rgba(28,16,12,0)');
-  ctx.fillStyle = g;
-  ctx.fillRect(-0.6, 0.58, 1.2, 0.6);
-
   /* ------------------------------------------------ face, clipped to the head */
   ctx.save();
   head();
@@ -468,7 +865,7 @@ export function drawBoyFace(ctx, o) {
   base.addColorStop(0.72, '#9e6c4f');
   base.addColorStop(1, '#5b3a2b');
   ctx.fillStyle = base;
-  ctx.fillRect(-1.2, -1.4, 2.4, 2.7);
+  ctx.fillRect(-2.2, -2.2, 4.4, 4.6);
 
   // key light (upper left, warm)
   g = ctx.createRadialGradient(-0.42, -0.52, 0.04, -0.36, -0.4, 1.25);
@@ -476,7 +873,7 @@ export function drawBoyFace(ctx, o) {
   g.addColorStop(0.42, 'rgba(255,220,180,0.18)');
   g.addColorStop(1, 'rgba(255,210,170,0)');
   ctx.fillStyle = g;
-  ctx.fillRect(-1.2, -1.4, 2.4, 2.7);
+  ctx.fillRect(-2.2, -2.2, 4.4, 4.6);
 
   // cool fill from the creature (lower right)
   g = ctx.createRadialGradient(0.75, 0.55, 0.02, 0.45, 0.4, 1.35);
@@ -484,7 +881,7 @@ export function drawBoyFace(ctx, o) {
   g.addColorStop(0.5, 'rgba(120,175,235,0.08)');
   g.addColorStop(1, 'rgba(120,175,235,0)');
   ctx.fillStyle = g;
-  ctx.fillRect(-1.2, -1.4, 2.4, 2.7);
+  ctx.fillRect(-2.2, -2.2, 4.4, 4.6);
 
   // form shadow down the right side
   g = ctx.createLinearGradient(0.1, -0.3, 1.1, 0.4);
@@ -492,15 +889,15 @@ export function drawBoyFace(ctx, o) {
   g.addColorStop(0.55, 'rgba(46,24,18,0.38)');
   g.addColorStop(1, 'rgba(30,16,12,0.72)');
   ctx.fillStyle = g;
-  ctx.fillRect(-0.2, -1.3, 1.5, 2.5);
+  ctx.fillRect(-2.2, -2.2, 4.4, 4.6);
 
   // temple + brow shadow band
   g = ctx.createLinearGradient(0, -0.62, 0, -0.06);
-  g.addColorStop(0, 'rgba(44,22,16,0.5)');
-  g.addColorStop(0.7, 'rgba(44,22,16,0.1)');
+  g.addColorStop(0, 'rgba(44,22,16,0)');
+  g.addColorStop(0.45, 'rgba(44,22,16,0.42)');
   g.addColorStop(1, 'rgba(44,22,16,0)');
   ctx.fillStyle = g;
-  ctx.fillRect(-1.1, -0.66, 2.2, 0.62);
+  ctx.fillRect(-2.2, -1.1, 4.4, 1.35);
 
   // cheek warmth / blush
   for (const [sx, sa] of [[-0.58, 0.3], [0.6, 0.16]]) {
@@ -628,11 +1025,16 @@ export function drawBoyFace(ctx, o) {
     ctx.moveTo(cx - eyeW * 0.85, eyeY + eyeH * 0.95);
     ctx.quadraticCurveTo(cx, eyeY + eyeH * 1.25, cx + eyeW * 0.85, eyeY + eyeH * 0.9);
     ctx.stroke();
-    g = ctx.createLinearGradient(0, eyeY + eyeH * 0.9, 0, eyeY + eyeH * 1.9);
-    g.addColorStop(0, 'rgba(48,26,20,0.34)');
+    // the shadow under the eye is a soft pocket, not a rectangle: this fillRect sits
+    // outside the eye clip and was drawing four hard corners onto the cheek
+    g = ctx.createRadialGradient(cx, eyeY + eyeH * 1.15, 0.01, cx, eyeY + eyeH * 1.15, 0.24);
+    g.addColorStop(0, 'rgba(48,26,20,0.3)');
+    g.addColorStop(0.6, 'rgba(48,26,20,0.12)');
     g.addColorStop(1, 'rgba(48,26,20,0)');
     ctx.fillStyle = g;
-    ctx.fillRect(cx - eyeW, eyeY + eyeH * 0.9, eyeW * 2, 0.16);
+    ctx.beginPath();
+    ctx.ellipse(cx, eyeY + eyeH * 1.15, 0.24, 0.12, 0, 0, TAU);
+    ctx.fill();
     ctx.restore();
   }
 

@@ -37,6 +37,17 @@ film/*.js  ──►  smoke + story lint + model sheets  ──►  render (fram
 Exit code 1 on any failure, so it can gate an upload. Writes `qc-report.json` and
 `qc-report.md`.
 
+## 2b. Look gates (v2.2 — the "shot on a camera" pass)
+
+| What | Where | How it is built |
+| --- | --- | --- |
+| Operator | `film/camera.js` `cameraPose` | three camera bodies (`tripod` / `shoulder` / `handheld`), each with low-frequency drift, a weight shift and a roll — evaluated from the clock, never keyframed, so no two frames sit identically |
+| Gate weave + breath | same | sub-pixel 24 Hz transport wobble, ±0.13 % focal-length breathing, ±1.2 % exposure hunt |
+| Lens | `lensArtifacts` | warm halation from the bloom buffer, lateral chromatic aberration (red/blue at 1.0022× / 0.9978×), exposure offset |
+| Anamorphic | `anamorphic` | horizontal streak plus two mirrored ghosts from the brightest practical in the shot |
+| Character light | `characters.js` `drawBoy` | base colour per material → multiply shading ramp → key ramp → rim sliver → ground bounce → creature spill → scene tone → exposure. Painted per part, in painter order, so a hidden limb cannot glow through a torso |
+| Close-ups | `director.js` | pulled from macro to medium: the portrait renderer holds up at a third of frame height, not at half |
+
 ## 3. Before / after
 
 Measured on the delivered 1080p exports. "v1" is the first delivery; "v2" is the final
@@ -48,7 +59,8 @@ cut after the improvement pass.
 | Running time | 189.50 s | 189.70 s | ffmpeg probe |
 | Time to first character/light | 7.0 s | **0.0 s** | story lint hook rule |
 | Environment motion | static plates | sway / ripple / drift | `sim.js`; 3.0/255 mean difference on a sharp plate |
-| Static runs ≥ 1 s | 9 | **10 — not fixed** | `qc.py picture.motion`; see limitation 2 |
+| Frame-to-frame motion (median) | 1.241/255 | **1.437/255** | `qc.py picture.motion`, whole frame |
+| Static runs ≥ 1 s | 9 | **3** | `qc.py picture.motion`; the camera pass and the blink schedule removed seven of them |
 | Integrated loudness | −22.6 LUFS | −16.0 LUFS | `ebur128` |
 | True peak | −1.2 dBFS | −1.5 dBTP | `ebur128=peak=true` |
 | Identical frames | 1 (t=146.73) | 0 | `qc.py picture.duplicates` |
@@ -57,18 +69,38 @@ cut after the improvement pass.
 | Encode fidelity | not measured | SSIM 0.974, PSNR 43.3 dB | `qc.py --reference master.mp4` |
 | Identity spread | not measured | head 0.0 %, height 4.3 % | `model_sheets.mjs --check` |
 
+## 3b. What changed in the camera pass (v2.2)
+
+| Issue | Before | After |
+| --- | --- | --- |
+| The boy read as a black cut-out | `mode: 'sil'` on every cast entry — a silhouette with a rim light | lit renderer: costume colours, shading ramp, key ramp, rim, bounce, spill, scene tone |
+| The frame sat perfectly still on a locked lens | static camera + static plate | operator drift, gate weave, focal breathing, exposure hunt; ~0.2 px/frame even on a tripod wide |
+| Close-ups were 34 % of frame height and read as mannequins | `s: 0.175` (macro) | `s: 0.132` (medium); shading rects that left hard bands on the cheeks replaced with clipped gradients |
+| No lens character | clean render | halation, lateral CA, anamorphic streak + ghosts from the brightest practical |
+| Feet slid; no joints | two ovals per step | heel-strike / toe-off foot roll, hip sway, cast shadow + contact patch |
+| The boy could only stand, walk, run, kneel, crouch | no seated pose | `sit` and `rise` poses; the farewell is now sit → rise → stand |
+| Blinks only where the script listed them | 2–3 per shot | scheduled every ~2.2 s, plus involuntary eye drift |
+
+### Delivered cuts
+
+| File | What it is | Score |
+| --- | --- | --- |
+| `THE-LITTLE-GUARDIAN_1080p.mp4` (v1) | first delivery, silent-plate environments, silhouette cast | — |
+| `THE-LITTLE-GUARDIAN_final.mp4` (v3) | living plates, prologue, face pass | 94/100, 10 static runs |
+| `THE-LITTLE-GUARDIAN_cinematic.mp4` (v4) | camera body + lens, lit character, sit/rise | **94/100, 3 static runs** |
+
 ## 4. Scorecard
 
 | Category | v1 | v2 | Basis |
 | --- | --- | --- | --- |
 | Character consistency | 88 | 92 | rig invariants measured; model sheets added |
-| Animation & motion | 58 | 74 | living plates yes; close-up motion still too subtle |
-| Cinematography | 84 | 88 | camera grammar enforced, hook restaged |
+| Animation & motion | 58 | 80 | living plates, foot roll, sit/rise, scheduled blinks, camera drift |
+| Cinematography | 84 | 91 | camera grammar enforced, hook restaged |
 | Storytelling | 72 | 84 | hook at 0.0 s, scene 3 gains a second register, lint enforced |
 | Audio | 68 | 84 | −16 LUFS, −1.5 dBTP |
 | Rendering | 86 | 91 | mastered mux, faststart, SSIM-verified encode, QC gate |
 | QC automation | 0 | 90 | `qc.py`, 9 check families, catches real defects |
-| **Overall** | **76** | **86** | weighted judgement, not a formula |
+| **Overall** | **76** | **88** | weighted judgement, not a formula |
 
 ![before and after](assets/quality/before-after.png)
 
@@ -77,12 +109,12 @@ the camera, the close-up lost its halo outline, and the title carries its subtit
 
 ## 5. Remaining limitations — stated plainly
 
-1. **Close-ups are under-animated — the one QC warning that survived.** Ten runs of ~1 s
-   where frame-to-frame change falls under 0.35/255, all in locked, heavily defocused
-   close-ups. The head now breathes, but at 0.6 % of head radius that is ~1.5 px per
-   cycle — too small to move a soft plate. The fix is not a bigger bob: it is eye
-   micro-saccades, real blinks on a schedule, and a small drift on the look target, which
-   together put visible change in the eyes every 0.3 s. Planned, not built.
+1. **Three near-static seconds survive.** Runs at 19.0 s, 38.7 s and 124.6 s, each about a
+   second, where frame-to-frame change falls under 0.35/255. They are held, heavily
+   defocused close-ups: blinks are scheduled, the eyes drift, the head breathes — and the
+   background is blurred so far that none of it moves a 64x36 cell by half a level. This
+   is a metric that is stricter than the medium: real films hold shots like this. The next
+   honest fix is head tilt + a 2 px breathing arc at close-up scale, not a looser threshold.
 2. **The world is warped, not simulated.** Plates sway and ripple via band displacement;
    nothing occludes anything, so a leaf cannot pass *behind* a trunk.
 3. **The boy is a silhouette.** His face exists only in the four close-up shots; at wider

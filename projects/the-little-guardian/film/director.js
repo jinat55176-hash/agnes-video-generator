@@ -10,20 +10,63 @@ import { drawLivingPlate, envKindOf } from './sim.js';
 import { drawBoy, drawCreature, drawBoyFace } from './characters.js';
 import { Field, shockwaves, runeRing, godRay } from './particles.js';
 import { shotAt } from './shots.js';
+import { cameraPose, withCamera, anamorphic, lensArtifacts } from './camera.js';
 
 const num = (v, u) => (typeof v === 'number' ? v : v == null ? 0 : kf(v, u));
 const numE = (v, u, ease) => (typeof v === 'number' ? v : v == null ? 0 : kf(v, u, ease));
 const str = (v, u) => (typeof v === 'string' ? v : v == null ? undefined : kf(v, u));
 
-function blinkAt(list, local) {
-  if (!list || !list.length) return 0;
+function blinkAt(list, local, seed = 0) {
   let b = 0;
-  for (const t of list) {
-    const d = Math.abs(local - t);
-    b = Math.max(b, clamp(1 - d / 0.11));
+  if (list && list.length) {
+    for (const t of list) {
+      const d = Math.abs(local - t);
+      b = Math.max(b, clamp(1 - d / 0.11));
+    }
   }
+  // A person blinks every two seconds or so whether or not the script says so. Held
+  // close-ups are the shots that look dead without it, and it is also the only thing
+  // that puts real motion in a locked, defocused frame.
+  const period = 2.15 + (seed % 7) * 0.11;
+  const phase = (local - seed * 1.7) % period;
+  if (phase >= 0 && phase < 0.13) b = Math.max(b, clamp(1 - Math.abs(phase - 0.06) / 0.065));
   return b;
 }
+
+/** Small involuntary eye movement. Nobody holds a gaze perfectly still. */
+function lookDrift(t, base) {
+  const l = base || { x: 0, y: 0 };
+  return {
+    x: (l.x || 0) + Math.sin(t * 1.27) * 0.05 + Math.sin(t * 3.31 + 1.1) * 0.022,
+    y: (l.y || 0) + Math.sin(t * 0.93 + 2.1) * 0.03 + Math.sin(t * 2.63) * 0.014,
+  };
+}
+
+/** Ambient tint the figure picks up from the light in the shot. */
+const TONE = {
+  golden: { color: '#ffe0b0', a: 0.34 },
+  warmSoft: { color: '#ffdfc4', a: 0.3 },
+  dusk: { color: '#b98a86', a: 0.34 },
+  storm: { color: '#8fa4c4', a: 0.42 },
+  cave: { color: '#7fa6d0', a: 0.44 },
+  night: { color: '#6f8dc0', a: 0.5 },
+  magic: { color: '#a8d4ff', a: 0.34 },
+  rebirth: { color: '#ffd8a8', a: 0.32 },
+  aerial: { color: '#ffd2a0', a: 0.3 },
+  neutral: { color: '#ffffff', a: 0 },
+};
+
+/** How much the figure is pulled down against the background, per grade. */
+const EXPOSURE = {
+  golden: 0.9,
+  warmSoft: 0.9,
+  rebirth: 0.88,
+  aerial: 0.9,
+  storm: 1.0,
+  cave: 1.05,
+  magic: 1.0,
+  night: 1.05,
+};
 
 const RIM = {
   1: '#ffc98a',
@@ -119,6 +162,21 @@ export class Director {
     ctx.clearRect(0, 0, W, H);
     ctx.fillStyle = '#000';
     ctx.fillRect(0, 0, W, H);
+
+    // The operator. Everything below is a photograph taken through a real lens: the
+    // whole world — plate, light, cast, particles — moves with the camera, and only the
+    // post pass (grain, vignette, titles) sits outside it.
+    const pose = cameraPose(shot, local, u, this.time);
+    this.pose = pose;
+    this.cam = cam;
+    ctx.save();
+    {
+      const k = H / 1080;
+      ctx.translate(W / 2 + pose.dx * k, H / 2 + pose.dy * k);
+      ctx.rotate(pose.rot);
+      ctx.scale(1.02 * pose.zoom, 1.02 * pose.zoom);
+      ctx.translate(-W / 2, -H / 2);
+    }
 
     // ---- background
     if (shot.plate) {
@@ -239,6 +297,10 @@ export class Director {
           alpha: item.alpha == null ? 1 : num(item.alpha, u),
           shadow: item.shadow !== false,
           backlight: item.backlight === true,
+          tone: item.tone === null ? null : item.tone || TONE[shot.grade] || null,
+          exposure: item.exposure != null ? num(item.exposure, u) : EXPOSURE[shot.grade] == null ? 1 : EXPOSURE[shot.grade],
+          bounce: shot.grade !== 'cave' && shot.grade !== 'night',
+          shadowDir: item.shadowDir == null ? facing : item.shadowDir,
           spill: creatureScreen && dx < this.H * 0.9 && s > 0.22 ? { r: 0.55, color: '#ffd08a', a: 0.34 } : null,
         });
       } else if (item.who === 'creature') {
@@ -254,7 +316,7 @@ export class Director {
           phase: (local * (item.phaseRate || 0.8)) % 1,
           pose: str(item.pose, u) || 'sit',
           glow,
-          blink: blinkAt(item.blinks, local),
+          blink: blinkAt(item.blinks, local, this.time * 0.7),
           expression: expr,
           detail: s * this.H > 26,
         });
@@ -273,7 +335,7 @@ export class Director {
           y: p.y,
           scale: s * this.H,
           look: item.look || { x: 0, y: 0 },
-          blink: blinkAt(item.blinks, local),
+          blink: blinkAt(item.blinks, local, this.time),
           expression: str(item.expression, u) || 'smile',
           keyLight: item.keyLight,
           rimLight: item.rimLight || rimColor,
@@ -386,6 +448,7 @@ export class Director {
       ctx.restore();
     }
 
+    ctx.restore(); // camera
     ctx.restore();
   }
 
@@ -485,6 +548,32 @@ export class Director {
     ctx.globalAlpha = 0.03;
     ctx.globalCompositeOperation = 'soft-light';
     ctx.restore();
+
+    // ---- the lens itself: halation in the highlights, lateral colour fringing at the
+    // edge of the frame, and a meter that never sits perfectly still
+    const pose = this.pose || { exposure: 0 };
+    lensArtifacts(ctx, this.canvas, this.bloom, W, H, this.time, {
+      ca: shot.ca == null ? 1 : shot.ca,
+      exposure: pose.exposure,
+    });
+
+    // ---- anamorphic streak from the brightest practical in frame
+    if (shot.lights && shot.lights.length && shot.anamorphic !== false) {
+      const k = H / 1080;
+      const src = shot.lights
+        .filter((L) => (L.streak == null ? (L.alpha || 0.5) >= 0.4 : L.streak))
+        .map((L) => {
+          const p = this.toScreen(this.cam || {}, L.x, L.y);
+          const pulse = L.pulse ? 0.8 + 0.2 * Math.sin(this.time * TAU * L.pulse + (L.phase || 0)) : 1;
+          return {
+            x: p.x + (pose.dx || 0) * k,
+            y: p.y + (pose.dy || 0) * k,
+            color: L.streakColor || 'rgba(200,225,255,0.55)',
+            intensity: Math.min(1, (L.alpha || 0.5) * 1.4 * pulse),
+          };
+        });
+      anamorphic(ctx, W, H, src, 1);
+    }
 
     // ---- flash
     if (shot.flash) {

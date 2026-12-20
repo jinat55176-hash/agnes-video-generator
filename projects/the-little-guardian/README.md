@@ -83,9 +83,11 @@ characters are animated silhouettes rather than rendered 3-D meshes; the score i
 synthesised rather than recorded.
 
 It is *not* a photoreal 3-D CG render, and nothing here pretends to be. What it does
-have is real motion — characters rigged and keyframed, and since v2 a living world:
-canopy sway, water ripple and cloud drift driven by `film/sim.js` — plus real timing, real
-sound sync and a finished edit that passes a quality gate. `GENERATION_GUIDE.md`
+have is real motion — characters rigged and keyframed, a living world: canopy sway,
+water ripple and cloud drift driven by `film/sim.js` — and, since the camera pass, a
+photographic surface: an operator, a lens and a sensor in `film/camera.js`. The boy is
+lit rather than silhouetted, so he reads as a person at every scale instead of a black
+cut-out. Plus real timing, real sound sync and a finished edit that passes a quality gate. `GENERATION_GUIDE.md`
 takes this exact edit and turns each shot into a generation-ready brief for a true 3-D
 pipeline — including this repository's own Agnes Video Generator.
 
@@ -97,8 +99,9 @@ projects/the-little-guardian/
 ├── film/
 │   ├── app.js               transport, quality, recording, clock
 │   ├── director.js          shot → pixels (camera, cast, VFX, post, titles)
-│   ├── shots.js             the edit: 28 shots, keyframed blocking, sound cues
-│   ├── characters.js        boy rig, close-up portrait, the creature
+│   ├── shots.js             the edit: 29 shots, keyframed blocking, camera bodies, sound cues
+│   ├── characters.js        boy rig (lit + silhouette), close-up portrait, the creature
+│   ├── camera.js            operator drift, gate weave, aberration, halation, anamorphic
 │   ├── particles.js         particle fields, shockwaves, rune rings, haze
 │   ├── plates.js            plate loading, camera-fitted drawing, defocus, grades
 │   ├── audio.js             score + sound design (Web Audio)

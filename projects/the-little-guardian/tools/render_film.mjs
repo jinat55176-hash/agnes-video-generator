@@ -38,12 +38,20 @@ const arg = (k, d) => {
 
 const unwrap = (a) => (a && a.__img ? a.__img : a);
 
+// Canvas 2-D contexts are singletons per canvas, so patching on every getContext() call
+// used to nest one wrapper per call — and post() calls it twice a frame. That survived
+// until it did not: at frame ~4200 the wrapper chain overflowed the stack. Patch once.
 function patched(canvas) {
+  if (canvas.__patched) return canvas;
+  canvas.__patched = true;
   const orig = canvas.getContext.bind(canvas);
   canvas.getContext = (type, opts) => {
     const ctx = orig(type, opts);
-    const di = ctx.drawImage.bind(ctx);
-    ctx.drawImage = (img, ...rest) => di(unwrap(img), ...rest);
+    if (!ctx.__wrapped) {
+      const di = ctx.drawImage.bind(ctx);
+      ctx.drawImage = (img, ...rest) => di(unwrap(img), ...rest);
+      ctx.__wrapped = true;
+    }
     return ctx;
   };
   return canvas;
@@ -139,6 +147,7 @@ const AUDIO = arg('audio', null);
 const OUT = arg('out', 'the-little-guardian.mp4');
 const LUFS = Number(arg('lufs', -16));
 const TRUE_PEAK = Number(arg('true-peak', -1.5));
+const STILLS = arg('stills', null); // "12,52,126" -> PNGs, no encode
 
 const tl = buildTimeline(FILM);
 const from = Number(arg('from', 0));
@@ -151,6 +160,18 @@ const director = new Director(canvas, tl, { quality: 1 });
 director.plates.base = new URL('../assets/plates/', import.meta.url).href.replace('file://', '');
 await director.load();
 director.resize(SCALE);
+
+if (STILLS) {
+  const { writeFileSync } = await import('node:fs');
+  const times = String(STILLS).split(',').map(Number).filter((n) => Number.isFinite(n));
+  for (const t of times) {
+    director.render(t);
+    const file = `still-${t}.png`;
+    writeFileSync(file, canvas.toBuffer('image/png'));
+    console.log(`still ${t}s -> ${file}`);
+  }
+  process.exit(0);
+}
 
 const W = director.W;
 const H = director.H;

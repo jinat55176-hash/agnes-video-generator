@@ -4,7 +4,7 @@
 // camera move, colour grade, particle fields, cast blocking (keyframed), sound cues.
 // The director turns this into pixels; the score turns it into music.
 
-const boy = (o) => ({ who: 'boy', mode: 'sil', s: 0.46, pose: 'walk', facing: 1, ...o });
+const boy = (o) => ({ who: 'boy', mode: 'lit', s: 0.46, pose: 'walk', facing: 1, ...o });
 const cre = (o) => ({ who: 'creature', s: 0.055, pose: 'sit', facing: 1, glow: 1, expression: 'curious', ...o });
 const face = (o) => ({ who: 'face', s: 0.17, x: 0.5, y: 0.5, expression: 'smile', ...o });
 
@@ -25,6 +25,7 @@ export const FILM = {
       // The hook: before we meet anyone, something alive is hiding in the ferns.
       // Three seconds of "what is that?" buys the whole discovery sequence.
       id: 's0-hollow',
+      camera: 'tripod',
       scene: 1,
       name: 'Something Alive',
       dur: 2.8,
@@ -51,6 +52,7 @@ export const FILM = {
 
     {
       id: 's1-open',
+      camera: 'tripod',
       scene: 1,
       name: 'The Enchanted Forest',
       dur: 5.4,
@@ -71,6 +73,7 @@ export const FILM = {
     },
     {
       id: 's1-walk',
+      camera: 'shoulder',
       scene: 1,
       name: 'The Boy',
       dur: 7.5,
@@ -98,6 +101,7 @@ export const FILM = {
     },
     {
       id: 's1-listen',
+      camera: 'shoulder',
       scene: 1,
       name: 'A Sound',
       dur: 5.0,
@@ -106,7 +110,7 @@ export const FILM = {
       cam: { a: { x: 0.02, y: 0.01, zoom: 1.5 }, b: { x: 0.0, y: 0.0, zoom: 1.6 }, ease: 'inOut' },
       grade: 'warmSoft',
       fields: [f('motes', 70, 31, { color: '#ffe7bd', alpha: 0.6, parallax: 0.6, scale: 1.4 })],
-      cast: [face({ x: 0.46, y: 0.5, s: 0.175, expression: 'curious', facing: 1, look: { x: -0.6, y: -0.1 }, blinks: [1.1, 2.9, 4.2] })],
+      cast: [face({ x: 0.46, y: 0.5, s: 0.132, expression: 'curious', facing: 1, look: { x: -0.6, y: -0.1 }, blinks: [1.1, 2.9, 4.2] })],
       audio: { wind: 0.3, birds: 0.1, magic: 0.25 },
       mood: 'wonder',
       transIn: W({ dur: 0.6 }),
@@ -132,6 +136,7 @@ export const FILM = {
     },
     {
       id: 's1-reveal',
+      camera: 'tripod',
       scene: 1,
       name: 'Discovery',
       dur: 6.5,
@@ -161,6 +166,7 @@ export const FILM = {
     },
     {
       id: 's1-hand',
+      camera: 'shoulder',
       scene: 1,
       name: 'The Offered Hand',
       dur: 8.0,
@@ -173,7 +179,7 @@ export const FILM = {
         f('motes', 50, 62, { color: '#ffe6bb', alpha: 0.5, parallax: 0.7, scale: 1.3 }),
       ],
       cast: [
-        boy({ x: 0.38, y: 1.0, s: 0.72, pose: [[0, 'kneel'], [0.42, 'kneel'], [0.72, 'reach'], [1, 'reach']], facing: 1, mode: 'sil' }),
+        boy({ x: 0.38, y: 1.0, s: 0.72, pose: [[0, 'kneel'], [0.42, 'kneel'], [0.72, 'reach'], [1, 'reach']], facing: 1 }),
         cre({ x: 0.6, y: 0.6, s: 0.062, pose: [[0, 'sit'], [0.6, 'sit'], [0.8, 'reach'], [1, 'reach']], facing: -1, glow: [[0, 0.55], [1, 0.9]], expression: [[0, 'scared'], [0.75, 'curious'], [0.9, 'curious']], blinks: [1.8, 5.1] }),
       ],
       audio: { wind: 0.12, magic: 0.65 },
@@ -183,6 +189,7 @@ export const FILM = {
     },
     {
       id: 's1-eyes',
+      camera: 'shoulder',
       scene: 1,
       name: 'Trust',
       dur: 5.5,
@@ -264,6 +271,7 @@ export const FILM = {
     },
     {
       id: 's2-stream',
+      camera: 'shoulder',
       scene: 2,
       name: 'The Stepping Stones',
       dur: 7.0,
@@ -316,6 +324,7 @@ export const FILM = {
     },
     {
       id: 's2-twoShot',
+      camera: 'shoulder',
       scene: 2,
       name: 'Friends',
       dur: 5.0,
@@ -328,7 +337,7 @@ export const FILM = {
         f('sparks', 16, 122, { color: '#ffd88a', color2: '#fff3d2', alpha: 0.5, src: { x: 0.63, y: 0.56 } }),
       ],
       cast: [
-        face({ x: 0.34, y: 0.5, s: 0.16, expression: 'smile', look: { x: 0.7, y: 0.2 }, blinks: [1.6, 3.7] }),
+        face({ x: 0.34, y: 0.5, s: 0.126, expression: 'smile', look: { x: 0.7, y: 0.2 }, blinks: [1.6, 3.7] }),
         cre({ x: 0.62, y: 0.62, s: 0.078, pose: 'sit', facing: -1, glow: 1, expression: 'happy', blinks: [2.2] }),
       ],
       audio: { magic: 0.6, wind: 0.15, birds: 0.2 },
@@ -340,6 +349,7 @@ export const FILM = {
     /* ---------------------------------------------------------- SCENE 3 */
     {
       id: 's3-storm',
+      camera: 'handheld',
       scene: 3,
       name: 'The Storm',
       dur: 6.0,
@@ -358,6 +368,7 @@ export const FILM = {
     },
     {
       id: 's3-run',
+      camera: 'handheld',
       scene: 3,
       name: 'Run',
       dur: 6.0,
@@ -380,6 +391,7 @@ export const FILM = {
     },
     {
       id: 's3-blocked',
+      camera: 'handheld',
       scene: 3,
       name: 'Blocked',
       dur: 5.0,
@@ -425,6 +437,7 @@ export const FILM = {
     /* ---------------------------------------------------------- SCENE 4 */
     {
       id: 's4-dark',
+      camera: 'tripod',
       scene: 4,
       name: 'The Secret',
       dur: 6.5,
@@ -480,6 +493,7 @@ export const FILM = {
     },
     {
       id: 's4-awe',
+      camera: 'shoulder',
       scene: 4,
       name: 'Wonder',
       dur: 6.5,
@@ -491,7 +505,7 @@ export const FILM = {
         f('sparks', 40, 201, { color: '#9fdcff', color2: '#ffe0ab', alpha: 0.7, src: { x: 0.32, y: 0.72 } }),
         f('motes', 50, 202, { color: '#cfeaff', alpha: 0.45, parallax: 0.5, scale: 1.3 }),
       ],
-      cast: [face({ x: 0.52, y: 0.48, s: 0.185, expression: 'awe', look: { x: 0.5, y: -0.2 }, keyLight: '#cfe6ff', rimLight: '#8fd0ff', blinks: [1.9, 4.8] })],
+      cast: [face({ x: 0.52, y: 0.48, s: 0.138, expression: 'awe', look: { x: 0.5, y: -0.2 }, keyLight: '#cfe6ff', rimLight: '#8fd0ff', blinks: [1.9, 4.8] })],
       audio: { magic: 0.85, water: 0.1 },
       mood: 'awe',
       transIn: W({ dur: 0.8 }),
@@ -501,6 +515,7 @@ export const FILM = {
     /* ---------------------------------------------------------- SCENE 5 */
     {
       id: 's5-reveal',
+      camera: 'tripod',
       scene: 5,
       name: 'The Ancient Tree',
       dur: 7.5,
@@ -522,6 +537,7 @@ export const FILM = {
     },
     {
       id: 's5-run',
+      camera: 'handheld',
       scene: 5,
       name: 'Run to the Tree',
       dur: 6.0,
@@ -544,6 +560,7 @@ export const FILM = {
     },
     {
       id: 's5-bloom',
+      camera: 'tripod',
       scene: 5,
       name: 'The Forest Wakes',
       dur: 8.5,
@@ -569,6 +586,7 @@ export const FILM = {
     },
     {
       id: 's5-joy',
+      camera: 'shoulder',
       scene: 5,
       name: 'Joy',
       dur: 6.5,
@@ -581,7 +599,7 @@ export const FILM = {
         f('sparks', 22, 242, { color: '#ffe0a0', color2: '#c8f0ff', alpha: 0.6, src: { x: 0.62, y: 0.7 } }),
       ],
       cast: [
-        face({ x: 0.4, y: 0.48, s: 0.165, expression: 'grin', look: { x: 0.3, y: 0.1 }, keyLight: '#ffe2b4', rimLight: '#ffcf8a', blinks: [1.7, 4.2] }),
+        face({ x: 0.4, y: 0.48, s: 0.128, expression: 'grin', look: { x: 0.3, y: 0.1 }, keyLight: '#ffe2b4', rimLight: '#ffcf8a', blinks: [1.7, 4.2] }),
         cre({ x: 0.64, y: 0.72, s: 0.082, pose: 'sit', facing: -1, glow: 1, expression: 'happy', blinks: [2.4] }),
       ],
       audio: { magic: 0.7, birds: 0.35 },
@@ -593,6 +611,7 @@ export const FILM = {
     /* ---------------------------------------------------------- SCENE 6 */
     {
       id: 's6-farewell',
+      camera: 'shoulder',
       scene: 6,
       name: 'Farewell',
       dur: 9.0,
@@ -605,7 +624,7 @@ export const FILM = {
         f('sparks', 30, 252, { color: '#ffd88a', color2: '#fff4d6', alpha: 0.6, src: { x: 0.58, y: 0.6 } }),
       ],
       cast: [
-        boy({ x: 0.4, y: 1.03, s: 0.74, pose: [[0, 'kneel'], [1, 'kneel']], facing: 1 }),
+        boy({ x: 0.4, y: 1.03, s: 0.74, pose: [[0, 'sit'], [0.46, 'sit'], [0.62, 'rise'], [0.78, 'stand'], [1, 'stand']], facing: 1 }),
         cre({ x: [[0, 0.62], [0.35, 0.6], [0.6, 0.57], [1, 0.57]], y: [[0, 0.66], [0.35, 0.63], [0.6, 0.6], [1, 0.6]], s: 0.068, pose: [[0, 'sit'], [0.4, 'reach'], [0.7, 'sit'], [1, 'sit']], facing: -1, glow: 1, expression: [[0, 'curious'], [0.5, 'sad'], [0.8, 'happy']], blinks: [1.6, 4.4, 7.2] }),
       ],
       audio: { magic: 0.55, wind: 0.15, fireflies: 0.3 },
@@ -615,6 +634,7 @@ export const FILM = {
     },
     {
       id: 's6-runaway',
+      camera: 'handheld',
       scene: 6,
       name: 'Into the Light',
       dur: 6.5,
@@ -636,6 +656,7 @@ export const FILM = {
     },
     {
       id: 's6-ascent',
+      camera: 'tripod',
       scene: 6,
       name: 'The Magical World',
       dur: 10.0,
@@ -656,6 +677,7 @@ export const FILM = {
     },
     {
       id: 's6-title',
+      camera: 'tripod',
       scene: 6,
       name: 'Title',
       dur: 8.0,
